@@ -1,51 +1,77 @@
-# MPPT Solar Charge Controller Dashboard
+<div align="center">
 
-A modern, responsive React Dashboard designed to monitor and control the Hybrid MPPT Solar Charge Controller over the internet. Built with React, Vite, TailwindCSS, and Lucide Icons.
+# 📊 MPPT Solar Charge Controller Dashboard
+**Next-Generation Web Interface for ESP32 MPPT Systems**
 
-## Features
-- **Live Cloud Telemetry**: Connects directly to Supabase to fetch real-time MPPT telemetry (Voltage, Power, Current, Temperatures) pushed by the ESP32.
-- **Historical Analytics**: Fetches historical data from the cloud to plot beautiful, interactive energy charts.
-- **Remote Configuration**: Adjust hardware settings (Fan Temperature, Charge Limits, MPPT/PSU Mode) from the web, which are then synced to the ESP32.
-- **Responsive UI**: Glassmorphism design system that works flawlessly on desktop and mobile.
-- **Live Data Mode**: Instantly switches to real-time visual updates when the ESP32 broadcasts a new database row.
+![React](https://img.shields.io/badge/React_18-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![Vite](https://img.shields.io/badge/Vite-B73BFE?style=for-the-badge&logo=vite&logoColor=FFD62E)
+![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
 
-## Tech Stack
-- **Framework**: React 18 + Vite
+*A gorgeous, real-time remote monitoring dashboard built exclusively for the Cloud-Synced ESP32 Hybrid MPPT Charge Controller.*
+
+</div>
+
+---
+
+## 🌟 Overview
+This project replaces the laggy, memory-intensive local web server originally embedded in the MPPT ESP32 firmware. By offloading the User Interface to a dedicated React Application and using **Supabase** as the cloud broker, you can now monitor and control your Solar Charge Controller from anywhere in the world, on any device.
+
+## ✨ Features
+- ⚡ **Real-Time Telemetry**: Instantly visualizes Solar Power, Battery Voltage, Charging Current, and System Temperatures.
+- 📡 **Supabase Realtime**: Utilizes PostgreSQL triggers and WebSockets to update the UI the exact millisecond the ESP32 pushes new data, completely eliminating manual page refreshes.
+- 📈 **Historical Analytics**: Tracks your Total Energy Yield (kWh), Energy Savings ($), and Peak Wattage over time using beautiful Recharts area graphs.
+- 🎛️ **Two-Way Remote Control**: Change the ESP32's Fan Temperature thresholds, Voltage cutoffs, or toggle between MPPT / CC-CV Power Supply modes directly from your web browser.
+- 🎨 **Premium Glassmorphism UI**: A stunning dark-mode aesthetic built with TailwindCSS and Lucide React icons.
+
+## 📸 Screenshots
+*(Add your screenshots here!)*
+<!-- ![Dashboard View](/path/to/screenshot1.png) -->
+<!-- ![Analytics View](/path/to/screenshot2.png) -->
+
+## 💻 Tech Stack
+- **Frontend**: React 18, TypeScript, Vite
 - **Styling**: TailwindCSS
-- **Database / API**: Supabase (PostgreSQL + Realtime Subscriptions)
+- **Data Visualization**: Recharts
 - **Icons**: Lucide React
-- **Charts**: Recharts
+- **Backend/Database**: Supabase (PostgreSQL + REST API + Realtime)
 
-## Getting Started
+## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js (v18+)
+Make sure you have [Node.js](https://nodejs.org/) (v18 or higher) installed on your machine.
 
-### Installation
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/sishanhewa/HYBRID-MPPT-PWM-SOLAR-CHARGE-CONTROLLER-Dashboard-App.git
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
+### 1. Clone & Install
+Clone the repository and install the NPM dependencies:
+```bash
+git clone https://github.com/sishanhewa/HYBRID-MPPT-PWM-SOLAR-CHARGE-CONTROLLER-Dashboard-App.git
+cd HYBRID-MPPT-PWM-SOLAR-CHARGE-CONTROLLER-Dashboard-App
+npm install
+```
 
-### Supabase Configuration
-Create a `.env` file in the root directory and add your Supabase credentials:
+### 2. Environment Variables
+Create a `.env` file in the root of the project. You will need your Supabase project URL and your public anonymous API key:
 ```env
 VITE_SUPABASE_URL=https://your-project-id.supabase.co
 VITE_SUPABASE_ANON_KEY=your-anon-key
 ```
 
-### Running Locally
-Start the Vite development server:
+### 3. Start Development Server
+Run the Vite development server:
 ```bash
 npm run dev
 ```
-Navigate to `http://localhost:5173` in your browser.
+Open [http://localhost:5173](http://localhost:5173) to view the dashboard in your browser.
 
-## Database Schema
-This dashboard expects a Supabase database with two primary tables:
-- `telemetry_data`: Stores the live sensor readings (Watts, Volts, Amps, State).
-- `device_settings`: Stores user-configurable parameters pulled by the ESP32.
+## 🗄️ Database Schema Requirement
+To use this dashboard, your Supabase database must contain the following tables:
+1. `telemetry_data`: Stores the active sensor telemetry (id, powerInput, voltageInput, etc.)
+2. `device_settings`: Stores the user-configurable thresholds (id, voltageBatteryMax, enableFan, etc.)
+
+*(Note: The ESP32 is responsible for patching Row `id=1` in `telemetry_data` every 5 seconds, and polling `device_settings` every 10 seconds).*
+
+## 🤝 Contributing
+Feel free to submit Pull Requests to improve the UI, add new chart types, or optimize the Supabase subscription hooks!
+
+## 📜 License
+This project is licensed under the MIT License.
