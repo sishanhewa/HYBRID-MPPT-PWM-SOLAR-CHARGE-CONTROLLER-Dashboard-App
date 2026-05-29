@@ -1,16 +1,14 @@
 // ============================================================================
-// MPPT Service — API communication layer for the ESP32 MPPT charge controller
+// MPPT Service (Cloud Edition)
 // ============================================================================
-// Handles all HTTP communication with the ESP32's REST API endpoints.
-// The ESP32 IP address is stored in localStorage for persistence.
+// Handles all communication with the Supabase Cloud Database.
+// The ESP32 and this React app both sync via the Supabase backend.
 // ============================================================================
 
-const STORAGE_KEY = "mppt-esp32-ip";
-const DEFAULT_TIMEOUT = 5000; // 5 second timeout for API requests
+import { getSupabaseClient } from './supabaseClient';
 
 // ======================== TypeScript Interfaces ========================
 
-/** Real-time telemetry data from /api/data */
 export interface TelemetryData {
   // Power & Energy
   powerInput: number;
@@ -58,19 +56,8 @@ export interface TelemetryData {
   OOC: number;
   OTE: number;
   REC: number;
-
-  // Active Configuration
-  voltageBatteryMax: number;
-  voltageBatteryMin: number;
-  currentCharging: number;
-  enableFan: number;
-  enableWiFi: number;
-  temperatureFan: number;
-  temperatureMax: number;
-  backlightSleepMode: number;
 }
 
-/** Device configuration from /api/settings */
 export interface DeviceSettings {
   MPPT_Mode: number;
   output_Mode: number;
@@ -82,134 +69,106 @@ export interface DeviceSettings {
   temperatureFan: number;
   temperatureMax: number;
   backlightSleepMode: number;
-  enableLCD: number;
-  enableBluetooth: number;
-  flashMemLoad: number;
-  electricalPrice: number;
+  factoryResetTrigger?: number; // Used to tell ESP32 to reset
 }
 
-/** API response for settings/reset operations */
 export interface ApiResponse {
   status: "ok" | "error";
   message: string;
 }
 
-// ======================== IP Address Management ========================
-
-/** Get the stored ESP32 IP address */
-export function getESP32IP(): string {
-  return localStorage.getItem(STORAGE_KEY) || "";
-}
-
-/** Save the ESP32 IP address to localStorage */
-export function setESP32IP(ip: string): void {
-  localStorage.setItem(STORAGE_KEY, ip.trim());
-}
-
-/** Build the base URL from the stored IP */
-function getBaseURL(): string {
-  const ip = getESP32IP();
-  if (!ip) throw new Error("ESP32 IP address not configured");
-  // Support both raw IP and full URL formats
-  if (ip.startsWith("http")) return ip;
-  return `http://${ip}`;
-}
-
 // ======================== API Methods ========================
 
-/** Fetch with timeout support */
-async function fetchWithTimeout(
-  url: string,
-  options: RequestInit = {},
-  timeout = DEFAULT_TIMEOUT
-): Promise<Response> {
-  const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), timeout);
-
-  try {
-    const response = await fetch(url, {
-      ...options,
-      signal: controller.signal,
-    });
-    return response;
-  } finally {
-    clearTimeout(id);
-  }
-}
-
 /**
- * Fetch real-time telemetry data from the ESP32
- * GET /api/data
+ * Fetch latest telemetry data from Supabase (Row ID 1)
  */
 export async function fetchTelemetry(): Promise<TelemetryData> {
-  const baseURL = getBaseURL();
-  const response = await fetchWithTimeout(`${baseURL}/api/data`);
-  if (!response.ok) {
-    throw new Error(`Telemetry fetch failed: ${response.status}`);
-  }
-  return response.json();
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error("Supabase client not configured");
+
+  const { data, error } = await supabase
+    .from('telemetry_data')
+    .select('*')
+    .eq('id', 1)
+    .single();
+
+  if (error) throw new Error(`Telemetry fetch failed: ${error.message}`);
+  return data as TelemetryData;
 }
 
 /**
- * Fetch current device settings from the ESP32
- * GET /api/settings
+ * Fetch current device settings from Supabase (Row ID 1)
  */
 export async function fetchSettings(): Promise<DeviceSettings> {
-  const baseURL = getBaseURL();
-  const response = await fetchWithTimeout(`${baseURL}/api/settings`);
-  if (!response.ok) {
-    throw new Error(`Settings fetch failed: ${response.status}`);
-  }
-  return response.json();
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error("Supabase client not configured");
+
+  const { data, error } = await supabase
+    .from('device_settings')
+    .select('*')
+    .eq('id', 1)
+    .single();
+
+  if (error) throw new Error(`Settings fetch failed: ${error.message}`);
+  return data as DeviceSettings;
 }
 
 /**
- * Save new settings to the ESP32 (persists to EEPROM)
- * POST /api/settings
+ * Save new settings to Supabase (Row ID 1).
+ * The ESP32 will pull these changes on its next sync cycle.
  */
 export async function saveSettingsToDevice(
   settings: Partial<DeviceSettings>
 ): Promise<ApiResponse> {
-  const baseURL = getBaseURL();
-  const response = await fetchWithTimeout(`${baseURL}/api/settings`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(settings),
-  });
-  if (!response.ok) {
-    throw new Error(`Settings save failed: ${response.status}`);
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error("Supabase client not configured");
+
+  const { error } = await supabase
+    .from('device_settings')
+    .update({ ...settings, updated_at: new Date().toISOString() })
+    .eq('id', 1);
+
+  if (error) {
+    throw new Error(`Settings save failed: ${error.message}`);
   }
-  return response.json();
+  return { status: "ok", message: "Settings saved to cloud" };
 }
 
 /**
- * Trigger a factory reset on the ESP32
- * POST /api/reset
+ * Trigger a factory reset on the ESP32 via Supabase
+ * We just set a flag in the settings table that the ESP32 reads and acts upon.
  */
 export async function factoryResetDevice(): Promise<ApiResponse> {
-  const baseURL = getBaseURL();
-  const response = await fetchWithTimeout(`${baseURL}/api/reset`, {
-    method: "POST",
-  });
-  if (!response.ok) {
-    throw new Error(`Factory reset failed: ${response.status}`);
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error("Supabase client not configured");
+
+  const { error } = await supabase
+    .from('device_settings')
+    .update({ factoryResetTrigger: 1, updated_at: new Date().toISOString() })
+    .eq('id', 1);
+
+  if (error) {
+    throw new Error(`Factory reset trigger failed: ${error.message}`);
   }
-  return response.json();
+  return { status: "ok", message: "Factory reset command queued in cloud" };
 }
 
 /**
- * Test connection to the ESP32 by attempting to fetch telemetry
+ * Test connection to Supabase
  * Returns true if successful, false otherwise
  */
-export async function testConnection(ip?: string): Promise<boolean> {
+export async function testConnection(): Promise<boolean> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return false;
+
   try {
-    const baseURL = ip
-      ? ip.startsWith("http")
-        ? ip
-        : `http://${ip}`
-      : getBaseURL();
-    const response = await fetchWithTimeout(`${baseURL}/api/data`, {}, 3000);
-    return response.ok;
+    // Attempt a lightweight query
+    const { error } = await supabase
+      .from('device_settings')
+      .select('id')
+      .limit(1);
+    
+    return !error;
   } catch {
     return false;
   }

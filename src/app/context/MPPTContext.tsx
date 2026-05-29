@@ -1,8 +1,8 @@
 // ============================================================================
-// MPPT Context — Global state provider for ESP32 MPPT telemetry data
+// MPPT Context (Cloud Edition)
 // ============================================================================
 // Wraps the app to provide live telemetry data, connection status,
-// and ESP32 IP management to all pages via React Context.
+// and Supabase configuration management to all pages via React Context.
 // ============================================================================
 
 import {
@@ -13,29 +13,25 @@ import {
   type ReactNode,
 } from "react";
 import { useMPPT, type ConnectionStatus, type PowerReading } from "../hooks/useMPPT";
-import {
-  getESP32IP,
-  setESP32IP,
-  testConnection,
-  type TelemetryData,
-} from "../services/mpptService";
+import { testConnection, type TelemetryData } from "../services/mpptService";
+import { getSupabaseConfig, setSupabaseConfig, clearSupabaseConfig } from "../services/supabaseClient";
 
 interface MPPTContextValue {
   /** Latest telemetry data */
   data: TelemetryData | null;
   /** Connection status */
   connectionStatus: ConnectionStatus;
-  /** Whether connected to ESP32 */
+  /** Whether connected to Supabase */
   isConnected: boolean;
   /** Error message */
   error: string | null;
   /** Power reading history for charts */
   powerHistory: PowerReading[];
-  /** Current ESP32 IP address */
-  esp32IP: string;
-  /** Update the ESP32 IP and test connection */
-  connectToDevice: (ip: string) => Promise<boolean>;
-  /** Disconnect from the device */
+  /** Current Supabase config */
+  config: { url: string, key: string };
+  /** Update Supabase credentials and test connection */
+  connectToCloud: (url: string, key: string) => Promise<boolean>;
+  /** Disconnect from the cloud */
   disconnect: () => void;
   /** Manually trigger a data refresh */
   refresh: () => Promise<void>;
@@ -44,8 +40,8 @@ interface MPPTContextValue {
 const MPPTContext = createContext<MPPTContextValue | null>(null);
 
 export function MPPTProvider({ children }: { children: ReactNode }) {
-  const [esp32IP, setIP] = useState(getESP32IP());
-  const [pollingEnabled, setPollingEnabled] = useState(!!getESP32IP());
+  const [config, setConfig] = useState(getSupabaseConfig());
+  const [pollingEnabled, setPollingEnabled] = useState(!!config.url && !!config.key);
 
   const {
     data,
@@ -56,20 +52,25 @@ export function MPPTProvider({ children }: { children: ReactNode }) {
     refresh,
   } = useMPPT(pollingEnabled);
 
-  const connectToDevice = useCallback(async (ip: string): Promise<boolean> => {
-    // Test connection first
-    const success = await testConnection(ip);
+  const connectToCloud = useCallback(async (url: string, key: string): Promise<boolean> => {
+    // Save temporarily to test
+    setSupabaseConfig(url, key);
+    
+    // Test connection
+    const success = await testConnection();
     if (success) {
-      setESP32IP(ip);
-      setIP(ip);
+      setConfig({ url, key });
       setPollingEnabled(true);
+    } else {
+      // Revert on failure
+      clearSupabaseConfig();
     }
     return success;
   }, []);
 
   const disconnect = useCallback(() => {
-    setESP32IP("");
-    setIP("");
+    clearSupabaseConfig();
+    setConfig({ url: "", key: "" });
     setPollingEnabled(false);
   }, []);
 
@@ -81,8 +82,8 @@ export function MPPTProvider({ children }: { children: ReactNode }) {
         isConnected,
         error,
         powerHistory,
-        esp32IP,
-        connectToDevice,
+        config,
+        connectToCloud,
         disconnect,
         refresh,
       }}
@@ -92,10 +93,6 @@ export function MPPTProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * Hook to access the MPPT context from any component
- * @throws if used outside of MPPTProvider
- */
 export function useMPPTContext(): MPPTContextValue {
   const context = useContext(MPPTContext);
   if (!context) {

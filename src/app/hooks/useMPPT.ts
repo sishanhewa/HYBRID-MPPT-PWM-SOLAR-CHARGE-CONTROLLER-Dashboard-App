@@ -1,17 +1,13 @@
 // ============================================================================
-// useMPPT Hook — Real-time polling hook for ESP32 MPPT telemetry data
+// useMPPT Hook (Cloud Edition)
 // ============================================================================
-// Polls the ESP32's /api/data endpoint at a configurable interval and
-// maintains connection state. Also accumulates power readings in memory
-// for the Analytics page's real-time power chart.
+// Uses Supabase Realtime WebSockets to instantly receive updates whenever 
+// the ESP32 writes to the database. No manual polling is required!
 // ============================================================================
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import {
-  fetchTelemetry,
-  getESP32IP,
-  type TelemetryData,
-} from "../services/mpptService";
+import { getSupabaseClient } from "../services/supabaseClient";
+import { fetchTelemetry, type TelemetryData } from "../services/mpptService";
 
 export type ConnectionStatus = "disconnected" | "connecting" | "connected";
 
@@ -22,135 +18,138 @@ export interface PowerReading {
   power: number; // Watts
 }
 
-const MAX_HISTORY_POINTS = 500; // Keep last 500 readings (~16 min at 2s interval)
-const POLL_INTERVAL = 2000; // 2 seconds, matching the ESP32's millisWiFiInterval
+const MAX_HISTORY_POINTS = 500;
 
 export interface UseMPPTResult {
   /** Latest telemetry data (null if never fetched) */
   data: TelemetryData | null;
-  /** Current connection status */
+  /** Current connection status to Supabase Realtime */
   connectionStatus: ConnectionStatus;
-  /** Whether the dashboard is currently connected */
+  /** Whether the dashboard is connected to Supabase */
   isConnected: boolean;
   /** Error message if connection failed */
   error: string | null;
   /** Accumulated power readings for chart display */
   powerHistory: PowerReading[];
-  /** Number of consecutive failures */
-  failureCount: number;
   /** Manually trigger a refresh */
   refresh: () => Promise<void>;
 }
 
 export function useMPPT(enabled = true): UseMPPTResult {
   const [data, setData] = useState<TelemetryData | null>(null);
-  const [connectionStatus, setConnectionStatus] =
-    useState<ConnectionStatus>("disconnected");
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("disconnected");
   const [error, setError] = useState<string | null>(null);
   const [powerHistory, setPowerHistory] = useState<PowerReading[]>([]);
-  const [failureCount, setFailureCount] = useState(0);
+  
+  const initialFetchDone = useRef(false);
 
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const failureCountRef = useRef(0);
-
-  const fetchData = useCallback(async () => {
-    const ip = getESP32IP();
-    if (!ip) {
-      setConnectionStatus("disconnected");
-      setError("No ESP32 IP configured");
-      return;
-    }
-
-    // Only show "connecting" on first attempt or after disconnection
-    if (failureCountRef.current > 0 || !data) {
-      setConnectionStatus("connecting");
-    }
-
+  const loadInitialData = useCallback(async () => {
     try {
-      const telemetry = await fetchTelemetry();
-      setData(telemetry);
+      setConnectionStatus("connecting");
+      const initialData = await fetchTelemetry();
+      setData(initialData);
       setConnectionStatus("connected");
       setError(null);
-      failureCountRef.current = 0;
-      setFailureCount(0);
-
-      // Accumulate power reading for charts
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      });
-
-      setPowerHistory((prev) => {
-        const next = [
-          ...prev,
-          {
-            time: timeStr,
-            timestamp: now.getTime(),
-            power: telemetry.powerInput,
-          },
-        ];
-        // Trim to max history size
-        if (next.length > MAX_HISTORY_POINTS) {
-          return next.slice(next.length - MAX_HISTORY_POINTS);
-        }
-        return next;
-      });
     } catch (err) {
-      failureCountRef.current += 1;
-      setFailureCount(failureCountRef.current);
-
-      if (failureCountRef.current >= 3) {
-        setConnectionStatus("disconnected");
-        setError(
-          err instanceof Error ? err.message : "Connection to ESP32 failed"
-        );
-      } else {
-        setConnectionStatus("connecting");
-        setError("Attempting to reconnect...");
-      }
+      console.error("Initial fetch failed:", err);
+      setConnectionStatus("disconnected");
+      setError(err instanceof Error ? err.message : "Failed to connect to Supabase");
     }
-  }, [data]);
+  }, []);
 
-  // Start/stop polling based on enabled state and IP availability
+  // Update history buffer
+  const updateHistory = useCallback((power: number) => {
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+
+    setPowerHistory((prev) => {
+      const next = [
+        ...prev,
+        {
+          time: timeStr,
+          timestamp: now.getTime(),
+          power: power,
+        },
+      ];
+      if (next.length > MAX_HISTORY_POINTS) {
+        return next.slice(next.length - MAX_HISTORY_POINTS);
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     if (!enabled) {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
+      setConnectionStatus("disconnected");
       return;
     }
 
-    // Initial fetch
-    fetchData();
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      setConnectionStatus("disconnected");
+      setError("Supabase Configuration Missing");
+      return;
+    }
 
-    // Set up polling interval
-    intervalRef.current = setInterval(fetchData, POLL_INTERVAL);
+    // Load initial data once on mount
+    if (!initialFetchDone.current) {
+      loadInitialData();
+      initialFetchDone.current = true;
+    } else {
+      setConnectionStatus("connected"); // if just re-running effect
+    }
+
+    // Set up Realtime Subscription
+    const channel = supabase
+      .channel('schema-db-changes')
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE', // We only care about updates to Row 1
+          schema: 'public',
+          table: 'telemetry_data',
+        },
+        (payload) => {
+          // payload.new contains the updated row data
+          const newData = payload.new as TelemetryData;
+          setData(newData);
+          
+          if (newData.powerInput !== undefined) {
+             updateHistory(newData.powerInput);
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setConnectionStatus("connected");
+          setError(null);
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setConnectionStatus("disconnected");
+          setError("Realtime connection lost");
+        }
+      });
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
+      supabase.removeChannel(channel);
     };
-  }, [enabled, fetchData]);
+  }, [enabled, loadInitialData, updateHistory]);
 
-  // Reset state when IP changes
+  // Reset state when Supabase credentials change in localStorage
   useEffect(() => {
     const handleStorageChange = () => {
+      initialFetchDone.current = false;
       setData(null);
-      setConnectionStatus("disconnected");
-      setError(null);
       setPowerHistory([]);
-      failureCountRef.current = 0;
-      setFailureCount(0);
+      loadInitialData();
     };
 
     window.addEventListener("storage", handleStorageChange);
     return () => window.removeEventListener("storage", handleStorageChange);
-  }, []);
+  }, [loadInitialData]);
 
   return {
     data,
@@ -158,7 +157,6 @@ export function useMPPT(enabled = true): UseMPPTResult {
     isConnected: connectionStatus === "connected",
     error,
     powerHistory,
-    failureCount,
-    refresh: fetchData,
+    refresh: loadInitialData,
   };
 }
