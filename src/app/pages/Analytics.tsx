@@ -71,7 +71,7 @@ export function Analytics() {
         {[
           { 
             label: "Total Yield", 
-            value: isConnected && data ? data.kWh.toFixed(1) : "--", 
+            value: isConnected && data ? (data.kWh ?? 0).toFixed(1) : "--", 
             unit: "kWh", 
             icon: Clock, 
             color: "text-emerald-400", 
@@ -81,7 +81,7 @@ export function Analytics() {
           },
           { 
             label: "Energy Savings", 
-            value: isConnected && data ? data.energySavings.toFixed(2) : "--", 
+            value: isConnected && data ? (data.energySavings ?? 0).toFixed(2) : "--", 
             unit: "$", 
             icon: Calendar, 
             color: "text-cyan-400", 
@@ -91,7 +91,7 @@ export function Analytics() {
           },
           { 
             label: "Peak Power", 
-            value: isConnected && data ? data.peakPower.toFixed(0) : "--", 
+            value: isConnected && data ? (data.peakPower ?? 0).toFixed(0) : "--", 
             unit: "W", 
             icon: CalendarDays, 
             color: "text-indigo-400", 
