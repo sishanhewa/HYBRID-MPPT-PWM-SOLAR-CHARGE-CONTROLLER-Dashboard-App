@@ -17,6 +17,7 @@ export function Settings() {
   const [fanTemp, setFanTemp] = useState(60);
   const [shutdownTemp, setShutdownTemp] = useState(90);
   const [backlightSleep, setBacklightSleep] = useState(0);
+  const [batteryType, setBatteryType] = useState("Li-ion");
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -199,6 +200,22 @@ export function Settings() {
             <h3 className="text-lg font-semibold text-slate-300 border-b border-slate-800 pb-2 mb-4">Charging Profile</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               
+              <div className="space-y-2">
+                <label className="text-sm text-slate-400 uppercase tracking-wider">Battery Type</label>
+                <select 
+                  value={batteryType}
+                  onChange={(e) => setBatteryType(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg p-3 text-slate-200 font-mono focus:ring-2 focus:ring-emerald-500 focus:outline-none appearance-none"
+                >
+                  <option value="Li-ion">Li-ion</option>
+                  <option value="LiFePO4">LiFePO4</option>
+                  <option value="Lead Acid">Lead Acid</option>
+                  <option value="Nickel Cadmium">Nickel Cadmium</option>
+                  <option value="Li-polymer">Li-polymer</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+
               <div className="space-y-2">
                 <label className="text-sm text-slate-400 uppercase tracking-wider">Backlight Sleep</label>
                 <select 
